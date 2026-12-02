@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mistral Chat & Spotify Stats</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      margin: 0; padding: 2rem; max-width: 900px; margin-inline: auto;
+    }
+    h1 { font-size: 1.4rem; }
+    section {
+      border: 1px solid #8884; border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.5rem;
+    }
+    #messages {
+      display: flex; flex-direction: column; gap: 0.5rem;
+      min-height: 200px; max-height: 400px; overflow-y: auto;
+      padding: 0.5rem; margin-bottom: 0.75rem;
+      background: #8881; border-radius: 8px;
+    }
+    .msg { padding: 0.5rem 0.75rem; border-radius: 8px; max-width: 80%; white-space: pre-wrap; }
+    .msg.user { align-self: flex-end; background: #3b82f6; color: #fff; }
+    .msg.assistant { align-self: flex-start; background: #8882; }
+    .msg.error { align-self: flex-start; background: #dc262633; color: #dc2626; }
+    form { display: flex; gap: 0.5rem; }
+    input[type="text"] {
+      flex: 1; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px solid #8888;
+      background: transparent; color: inherit;
+    }
+    button {
+      padding: 0.6rem 1rem; border: none; border-radius: 8px; cursor: pointer;
+      background: #3b82f6; color: #fff; font-weight: 600;
+    }
+    button:disabled { opacity: 0.5; cursor: default; }
+    button.secondary { background: #16a34a; }
+    .row { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; flex-wrap: wrap; align-items: center; }
+    ol { padding-left: 1.25rem; }
+    .muted { opacity: 0.7; font-size: 0.9rem; }
+    h2 { font-size: 1.1rem; margin-top: 0; }
+    h3 { font-size: 1rem; margin-bottom: 0.25rem; }
+  </style>
+</head>
+<body>
+  <h1>💬 Chat Mistral &amp; 🎧 Statistiques Spotify</h1>
+
+  <section>
+    <h2>Chat (mistral-small-latest)</h2>
+    <div id="messages"></div>
+    <form id="chat-form">
+      <input id="chat-input" type="text" placeholder="Écrivez un message…" autocomplete="off" required />
+      <button type="submit" id="chat-send">Envoyer</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Statistiques Spotify</h2>
+    <div class="row">
+      <a href="/api/spotify/login"><button class="secondary" type="button">Se connecter à Spotify</button></a>
+      <button type="button" id="load-stats">Charger mes statistiques</button>
+      <button type="button" id="logout">Déconnexion</button>
+    </div>
+    <div id="spotify-status" class="muted">Non connecté.</div>
+    <div id="spotify-stats"></div>
+  </section>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const form = document.getElementById("chat-form");
+    const input = document.getElementById("chat-input");
+    const sendBtn = document.getElementById("chat-send");
+    const history = [];
+
+    function addMessage(role, text) {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return div;
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      sendBtn.disabled = true;
+      addMessage("user", text);
+      history.push({ role: "user", content: text });
+      const loading = addMessage("assistant", "…");
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ messages: history }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Erreur inconnue");
+        loading.remove();
+        addMessage("assistant", data.reply);
+        history.push({ role: "assistant", content: data.reply });
+      } catch (err) {
+        loading.remove();
+        addMessage("error", "Erreur : " + err.message);
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    });
+
+    const statusEl = document.getElementById("spotify-status");
+    const statsEl = document.getElementById("spotify-stats");
+
+    function renderList(title, items, format) {
+      const h = document.createElement("h3");
+      h.textContent = title;
+      const ol = document.createElement("ol");
+      for (const item of items) {
+        const li = document.createElement("li");
+        li.textContent = format(item);
+        ol.appendChild(li);
+      }
+      statsEl.appendChild(h);
+      statsEl.appendChild(ol);
+    }
+
+    document.getElementById("load-stats").addEventListener("click", async () => {
+      statusEl.textContent = "Chargement…";
+      statsEl.innerHTML = "";
+      try {
+        const res = await fetch("/api/spotify/stats");
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Erreur inconnue");
+        statusEl.textContent = "Connecté en tant que " + (data.profile || "utilisateur Spotify") + ".";
+        renderList("Top artistes (6 derniers mois)", data.topArtists, (a) => a.name + (a.genres?.length ? " — " + a.genres.slice(0, 3).join(", ") : ""));
+        renderList("Top titres (6 derniers mois)", data.topTracks, (t) => t.name + " — " + (t.artists || []).map((a) => a.name).join(", "));
+        renderList("Écoutés récemment", data.recentlyPlayed, (r) => r.track.name + " — " + (r.track.artists || []).map((a) => a.name).join(", "));
+      } catch (err) {
+        statusEl.textContent = "Erreur : " + err.message;
+      }
+    });
+
+    document.getElementById("logout").addEventListener("click", async () => {
+      await fetch("/api/spotify/logout");
+      statusEl.textContent = "Déconnecté.";
+      statsEl.innerHTML = "";
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "kind": "app",
+  "name": "spoti-stats",
+  "modules": [
+    {
+      "type": "app",
+      "name": "server",
+      "path": "server",
+      "routes": [
+        {
+          "path": "/"
+        }
+      ],
+      "port": 3000,
+      "serve": "server",
+      "runtime": "node",
+      "build": {
+        "context": ".",
+        "dockerfile": "deploy/docker/Dockerfile.server",
+        "target": "runtime"
+      },
+      "dev": {
+        "startCommand": "npm run dev"
+      },
+      "deploy": {
+        "startCommand": "npm start"
+      }
+    }
+  ]
+}
